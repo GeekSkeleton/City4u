@@ -1,44 +1,84 @@
-import './style.css';
 import * as THREE from 'three';
+import './style.css';
 import { Engine } from './core/Engine.js';
+import { MaterialLibrary } from './materials/MaterialLibrary.js';
+import { Resolver } from './generation/Resolver.js';
+import { registerShapes } from './generation/shapes/index.js';
+import { registerNodeTypes } from './generation/nodes/index.js';
+import { testBuilding } from './data/samples/testBuilding.js';
+import { validateDesign } from './model/design.js';
+import { countNodes } from './model/tree.js';
 
-const engine = new Engine(document.getElementById('app'));
-const { scene } = engine;
+// Find the application container.
+const container = document.getElementById('app');
 
-const hemisphere = new THREE.HemisphereLight(0xcfe6ff, 0x6b7a5a, 0.9);
-scene.add(hemisphere);
+if (!container) {
+  throw new Error('City4u: Could not find the #app element.');
+}
 
-const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-sun.position.set(60, 100, 40);
+// Initialize the 3D engine.
+const engine = new Engine(container);
+
+// Ground.
+const groundGeometry = new THREE.PlaneGeometry(1000, 1000);
+const groundMaterial = new THREE.MeshStandardMaterial({
+  color: 0x527c45,
+  roughness: 1,
+});
+
+const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.05;
+ground.receiveShadow = true;
+engine.scene.add(ground);
+
+// Grid.
+const grid = new THREE.GridHelper(200, 200, 0x777777, 0x999999);
+grid.position.y = 0.01;
+engine.scene.add(grid);
+
+// Lighting.
+const ambient = new THREE.HemisphereLight(0xffffff, 0x64705a, 2);
+engine.scene.add(ambient);
+
+const sun = new THREE.DirectionalLight(0xffffff, 3);
+sun.position.set(50, 80, 30);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.left = -80;
-sun.shadow.camera.right = 80;
-sun.shadow.camera.top = 80;
-sun.shadow.camera.bottom = -80;
-sun.shadow.camera.near = 1;
-sun.shadow.camera.far = 300;
-scene.add(sun);
+engine.scene.add(sun);
 
-const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(1000, 1000),
-  new THREE.MeshStandardMaterial({ color: 0x7c9a63, roughness: 1 })
-);
-ground.rotation.x = -Math.PI / 2;
-ground.receiveShadow = true;
-scene.add(ground);
+// Validate the sample design.
+const errors = validateDesign(testBuilding);
 
-const grid = new THREE.GridHelper(200, 50, 0x3f5230, 0x58703f);
-grid.position.y = 0.01;
-scene.add(grid);
+if (errors.length > 0) {
+  console.error('City4u design validation errors:', errors);
+} else {
+  console.log('City4u design validation passed.');
+}
 
-const reference = new THREE.Mesh(
-  new THREE.BoxGeometry(10, 10, 10),
-  new THREE.MeshStandardMaterial({ color: 0xd9d4c7, roughness: 0.8 })
-);
-reference.position.y = 5;
-reference.castShadow = true;
-reference.receiveShadow = true;
-scene.add(reference);
+// Create materials and resolver.
+const materials = new MaterialLibrary();
+const resolver = new Resolver(materials);
 
+registerShapes(resolver);
+registerNodeTypes(resolver);
+
+// Convert the design into Three.js objects.
+const building = resolver.resolveDesign(testBuilding);
+engine.scene.add(building.root);
+
+// Expose useful debugging information.
+window.city4u = {
+  engine,
+  materials,
+  resolver,
+  design: testBuilding,
+  building,
+};
+
+console.log('City4u Stage 2 initialized.');
+console.log('Building nodes:', countNodes(testBuilding.root));
+console.log('Rendered objects:', building.objects.size);
+
+// Start rendering.
 engine.start();
